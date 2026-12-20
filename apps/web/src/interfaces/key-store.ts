@@ -20,6 +20,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 import { IKVStore, IndexedDBKVStore, MemoryKVStore } from "./key-value";
 import { isFeatureSupported } from "../utils/feature-check";
 import { desktop } from "../common/desktop-bridge";
+import { DesktopKVStore, isDesktopStorageAvailable } from "./desktop-stores";
 import { SecurityKeyConfig } from "../utils/webauthn";
 import BaseStore, { GetState, SetState } from "../stores";
 import createStore from "../common/store";
@@ -131,6 +132,13 @@ class KeyStore extends BaseStore<KeyStore> {
   #metadataStore!: IKVStore;
   #keyId = "key";
   #wrappingKeyId = "wrappingKey";
+  /**
+   * fork: used when the key store lives in the desktop app's main process
+   * (shared with browser clients) but the OS keyring (safeStorage) is not
+   * available. CryptoKeys can't leave the browser so the raw key is kept in
+   * the main process' store (a 0600 file in the app's data directory).
+   */
+  #rawKeyId = "rawKey";
   #key?: CryptoKey;
 
   credentials: SerializableCredential[] = [];
@@ -151,15 +159,19 @@ class KeyStore extends BaseStore<KeyStore> {
     config: { persistence: "memory" | "db" } = { persistence: "db" }
   ) => {
     this.#metadataStore =
-      isFeatureSupported("indexedDB") &&
-      isFeatureSupported("clonableCryptoKey") &&
-      config.persistence !== "memory"
+      config.persistence !== "memory" && isDesktopStorageAvailable()
+        ? new DesktopKVStore(`${this.dbName}-metadata`)
+        : isFeatureSupported("indexedDB") &&
+          isFeatureSupported("clonableCryptoKey") &&
+          config.persistence !== "memory"
         ? new IndexedDBKVStore(`${this.dbName}-metadata`, "metadata")
         : new MemoryKVStore();
     this.#secretStore =
-      isFeatureSupported("indexedDB") &&
-      isFeatureSupported("clonableCryptoKey") &&
-      config.persistence !== "memory"
+      config.persistence !== "memory" && isDesktopStorageAvailable()
+        ? new DesktopKVStore(`${this.dbName}-secrets`)
+        : isFeatureSupported("indexedDB") &&
+          isFeatureSupported("clonableCryptoKey") &&
+          config.persistence !== "memory"
         ? new IndexedDBKVStore(`${this.dbName}-secrets`, "secrets")
         : new MemoryKVStore();
 
@@ -231,7 +243,11 @@ class KeyStore extends BaseStore<KeyStore> {
         await getWrappingKey(deserializeCredential(cred, credential))
       )
     );
-    await this.#metadataStore.deleteMany([this.#keyId, this.#wrappingKeyId]);
+    await this.#metadataStore.deleteMany([
+      this.#keyId,
+      this.#wrappingKeyId,
+      this.#rawKeyId
+    ]);
     this.#key = originalKey;
     this.set({ isLocked: false });
     await this.update(credential, (c) => (c.active = true));
@@ -412,6 +428,16 @@ class KeyStore extends BaseStore<KeyStore> {
     if (this.#key) return this.#key;
     if (this.get().isLocked) throw new Error("Key store is locked.");
 
+    const rawKey = await this.#metadataStore.get<ArrayBuffer>(this.#rawKeyId);
+    if (rawKey)
+      return window.crypto.subtle.importKey(
+        "raw",
+        rawKey,
+        { name: "AES-GCM", length: 256 },
+        true,
+        ["encrypt", "decrypt"]
+      );
+
     const wrappedKey = await this.#metadataStore.get<ArrayBuffer>(this.#keyId);
     if (!wrappedKey) return this.storeKey();
 
@@ -469,6 +495,11 @@ class KeyStore extends BaseStore<KeyStore> {
         "base64"
       );
       await this.#metadataStore.set(this.#keyId, encrypted.buffer);
+    } else if (this.#metadataStore instanceof DesktopKVStore) {
+      await this.#metadataStore.set(
+        this.#rawKeyId,
+        await window.crypto.subtle.exportKey("raw", key)
+      );
     } else {
       const wrappingKey = await getWrappingKey();
       const wrappedKey = await wrapKey(key, wrappingKey);

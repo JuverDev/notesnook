@@ -61,11 +61,11 @@ async function onChange(first) {
       path.join(root, "node_modules", "electron")
     );
 
-    await exec("yarn electron-builder install-app-deps", root);
+    await exec("npx electron-builder install-app-deps", root);
   }
 
-  await exec(`yarn run bundle`, root);
-  await exec(`yarn run build`, root);
+  await exec(`npm run bundle`, root);
+  await exec(`npm run build`, root);
 
   if (await isBundleSame()) {
     console.log("Bundle is same. Doing nothing.");
@@ -86,7 +86,7 @@ async function onChange(first) {
   }
 
   execAsync(
-    "yarn",
+    "npx",
     ["electron", path.join("build", "electron.js")],
     true,
     cleanup

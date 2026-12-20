@@ -56,7 +56,14 @@ export const config = {
   windowControlsIconColor:
     nativeTheme.themeSource === "dark" ? "#ffffff" : "#000000",
   backupDirectory: PATHS.backupsDirectory,
-  appLanguage: ""
+  appLanguage: "",
+
+  // Local server (fork): serves the web UI + desktop API so other devices
+  // (e.g. over Tailscale) can use the same database.
+  localServerEnabled: true,
+  localServerHost: "127.0.0.1",
+  localServerPort: 7373,
+  localServerToken: ""
 };
 
 type ConfigKey = keyof typeof config;

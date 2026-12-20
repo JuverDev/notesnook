@@ -17,7 +17,7 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-import { initTRPC } from "@trpc/server";
+import { t } from "./trpc";
 import { z } from "zod";
 import {
   app,
@@ -45,7 +45,7 @@ import type { MenuItem as NNMenuItem } from "@notesnook/ui";
 import { platform } from "os";
 import { strings } from "@notesnook/intl";
 
-const t = initTRPC.create();
+// shared instance so all routers have the same (client) context
 
 const NotificationOptions = z.object({
   title: z.string().optional(),

@@ -206,5 +206,6 @@ export async function init() {
 }
 
 function shouldSkipInitiation() {
-  return IS_THEME_BUILDER || localStorage.getItem("skipInitiation") || false;
+  // fork: 100% local, there are no accounts to sign up for
+  return true;
 }

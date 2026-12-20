@@ -28,7 +28,8 @@ import {
 } from "electron";
 import { isDevelopment } from "./utils";
 import { registerProtocol, PROTOCOL_URL } from "./utils/protocol";
-import { configureAutoUpdater } from "./utils/autoupdater";
+import { startLocalServer } from "./local/server";
+import { blockExternalRequests } from "./local/network";
 import { getBackgroundColor, getTheme, setTheme } from "./utils/theme";
 import { setupMenu } from "./utils/menu";
 import { WindowState } from "./utils/window-state";
@@ -144,7 +145,14 @@ async function createWindow() {
     }
   });
 
-  createIPCHandler({ router, windows: [mainWindow] });
+  createIPCHandler({
+    router,
+    windows: [mainWindow],
+    createContext: async ({ event }) => ({
+      clientId: `ipc:${event.sender.id}`,
+      remote: false
+    })
+  });
   globalThis.window = mainWindow;
   mainWindow.setMenuBarVisibility(false);
   mainWindowState.manage(mainWindow);
@@ -245,10 +253,14 @@ app.once("ready", async () => {
 
   if (!MAC_APP_STORE) app.setAsDefaultProtocolClient("nn");
 
+  blockExternalRequests();
   if (!isDevelopment()) registerProtocol();
   await createWindow();
   await migrateBackupDirectory();
-  await configureAutoUpdater();
+  // auto updates are disabled in this fork (100% local, no network)
+  startLocalServer().catch((e) =>
+    console.error("[local-server] failed to start:", e)
+  );
 });
 
 app.once("window-all-closed", () => {

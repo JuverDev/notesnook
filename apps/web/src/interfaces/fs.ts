@@ -41,6 +41,10 @@ import {
 } from "./file-store";
 import { isFeatureSupported } from "../utils/feature-check";
 import {
+  DesktopFileStore,
+  isDesktopStorageAvailable
+} from "./desktop-stores";
+import {
   FileEncryptionMetadataWithHash,
   FileEncryptionMetadataWithOutputType,
   IFileStorage,
@@ -59,7 +63,9 @@ const UPLOAD_PART_REQUIRED_CHUNKS = Math.ceil(
 );
 const MINIMUM_MULTIPART_FILE_SIZE = 25 * 1024 * 1024;
 export const streamablefs = new StreamableFS(
-  isFeatureSupported("opfs")
+  isDesktopStorageAvailable()
+    ? new DesktopFileStore("streamable-fs")
+    : isFeatureSupported("opfs")
     ? new OriginPrivateFileSystem("streamable-fs")
     : isFeatureSupported("cache")
     ? new CacheStorageFileStore("streamable-fs")

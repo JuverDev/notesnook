@@ -20,7 +20,6 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 import {
   Dialect,
   SqliteAdapter,
-  SqliteIntrospector,
   SqliteQueryCompiler,
   DatabaseConnection,
   QueryResult,
@@ -28,6 +27,7 @@ import {
   Driver
 } from "@streetwriters/kysely";
 import { desktop } from "../desktop-bridge";
+import { FastSqliteIntrospector } from "./fast-introspector";
 import { Mutex } from "async-mutex";
 import { DialectOptions } from ".";
 
@@ -107,7 +107,8 @@ export const createDialect = (options: DialectOptions): Dialect => {
         name: options.name
       }),
     createAdapter: () => new SqliteAdapter(),
-    createIntrospector: (db) => new SqliteIntrospector(db),
+    // one query instead of ~2 per table (matters over the local server)
+    createIntrospector: (db) => new FastSqliteIntrospector(db),
     createQueryCompiler: () => new SqliteQueryCompiler()
   };
 };

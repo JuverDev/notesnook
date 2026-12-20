@@ -17,7 +17,7 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-import { initTRPC } from "@trpc/server";
+import { t } from "./trpc";
 import { createWriteStream, mkdirSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
@@ -25,7 +25,7 @@ import { config } from "../utils/config";
 import { resolvePath } from "../utils/resolve-path";
 import { app } from "electron";
 
-const t = initTRPC.create();
+// shared instance so all routers have the same (client) context
 
 const activeStreams = new Map<string, NodeJS.WritableStream>();
 

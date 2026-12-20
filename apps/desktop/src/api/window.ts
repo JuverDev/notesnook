@@ -17,10 +17,10 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-import { initTRPC } from "@trpc/server";
+import { t } from "./trpc";
 import { observable } from "@trpc/server/observable";
 
-const t = initTRPC.create();
+// shared instance so all routers have the same (client) context
 
 export const windowRouter = t.router({
   maximize: t.procedure.mutation(() => {

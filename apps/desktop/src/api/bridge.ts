@@ -17,7 +17,7 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-import { initTRPC } from "@trpc/server";
+import { t } from "./trpc";
 import { observable } from "@trpc/server/observable";
 import { EventEmitter } from "events";
 import TypedEventEmitter from "typed-emitter";
@@ -31,7 +31,7 @@ let isBridgeReady = false;
 const pendingEvents: { name: string; args: unknown[] }[] = [];
 const _emitter = new EventEmitter();
 const emitter = _emitter as TypedEventEmitter<AppEvents>;
-const t = initTRPC.create();
+// shared instance so all routers have the same (client) context
 
 export const bridgeRouter = t.router({
   onCreateItem: createSubscription("onCreateItem"),

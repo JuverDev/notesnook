@@ -21,57 +21,26 @@ import { createTRPCProxyClient } from "@trpc/client";
 import { ipcLink } from "electron-trpc/renderer";
 import type { AppRouter } from "@notesnook/desktop";
 import { AppEventManager, AppEvents } from "../app-events";
-import { TaskScheduler } from "../../utils/task-scheduler";
-import { checkForUpdate } from "../../utils/updater";
-import { store as settingStore } from "../../stores/setting-store";
+import { localServerLink } from "../local-server/link";
+import { IS_REMOTE_CLIENT } from "../local-server/env";
 
 export const desktop: ReturnType<typeof createTRPCProxyClient<AppRouter>> =
   createTRPCProxyClient<AppRouter>({
-    links: [ipcLink()]
+    // Inside Electron we talk over IPC; in a browser (local server) over a
+    // WebSocket to the very same API.
+    links: [IS_REMOTE_CLIENT ? localServerLink<AppRouter>() : ipcLink()]
   });
 
 attachListeners();
 function attachListeners() {
   console.log("attaching listeners");
 
-  desktop.updater.onChecking.subscribe(
-    undefined,
-    attachListener(AppEvents.checkingForUpdate)
-  );
-
-  desktop.updater.onAvailable.subscribe(
-    undefined,
-    attachListener(AppEvents.updateAvailable)
-  );
-
-  desktop.updater.onDownloaded.subscribe(
-    undefined,
-    attachListener(AppEvents.updateDownloadCompleted)
-  );
-
-  desktop.updater.onDownloadProgress.subscribe(
-    undefined,
-    attachListener(AppEvents.updateDownloadProgress)
-  );
-
-  desktop.updater.onNotAvailable.subscribe(
-    undefined,
-    attachListener(AppEvents.updateNotAvailable)
-  );
-
-  desktop.updater.onError.subscribe(
-    undefined,
-    attachListener(AppEvents.updateError)
-  );
-
   desktop.bridge.onOpenLink.subscribe(
     undefined,
     attachListener(AppEvents.onOpenLink)
   );
 
-  TaskScheduler.register("updateCheck", "0 0 */12 * * * *", () => {
-    checkForUpdate(settingStore.get().autoUpdates);
-  });
+  // fork: update checks are disabled (100% local, no network)
 }
 
 function attachListener(event: string) {

@@ -24,15 +24,10 @@ import { createDialect } from "./sqlite";
 import { isFeatureSupported } from "../utils/feature-check";
 import { generatePassword } from "../utils/password-generator";
 import { deriveKey, useKeyStore } from "../interfaces/key-store";
-import { hosts, SubscriptionPlan, SubscriptionStatus } from "@notesnook/core";
-import Config from "../utils/config";
+import { SubscriptionPlan, SubscriptionStatus } from "@notesnook/core";
 import { FileStorage } from "../interfaces/fs";
-
-function getHostUrl(hostUrl: keyof typeof hosts, defaultUrl: string) {
-  if (IS_TESTING) return defaultUrl;
-  const envValue = import.meta.env[`NN_${hostUrl}`];
-  return envValue || defaultUrl;
-}
+import { setupChangeRelay } from "./local-server/change-relay";
+import { isAlreadyInitializedOnServer } from "./local-server/env";
 
 const db = database;
 async function initializeDatabase(persistence: DatabasePersistence) {
@@ -44,18 +39,18 @@ async function initializeDatabase(persistence: DatabasePersistence) {
     await useKeyStore.getState().setValue("databaseKey", databaseKey);
   }
 
+  // fork: 100% local. Nothing may ever reach Notesnook's servers, so all
+  // hosts point to a reserved, never resolvable domain (requests are also
+  // blocked by the desktop app and the local server's CSP).
+  const OFFLINE = "https://offline.invalid";
   db.host({
-    API_HOST: getHostUrl("API_HOST", "https://api.notesnook.com"),
-    AUTH_HOST: getHostUrl("AUTH_HOST", "https://auth.streetwriters.co"),
-    SSE_HOST: getHostUrl("SSE_HOST", "https://events.streetwriters.co"),
-    ISSUES_HOST: getHostUrl("ISSUES_HOST", "https://issues.streetwriters.co"),
-    SUBSCRIPTIONS_HOST: getHostUrl(
-      "SUBSCRIPTIONS_HOST",
-      "https://subscriptions.streetwriters.co"
-    ),
-    MONOGRAPH_HOST: getHostUrl("MONOGRAPH_HOST", "https://monogr.ph"),
-    NOTESNOOK_HOST: getHostUrl("NOTESNOOK_HOST", "https://notesnook.com"),
-    ...Config.get("serverUrls", {})
+    API_HOST: OFFLINE,
+    AUTH_HOST: OFFLINE,
+    SSE_HOST: OFFLINE,
+    ISSUES_HOST: OFFLINE,
+    SUBSCRIPTIONS_HOST: OFFLINE,
+    MONOGRAPH_HOST: OFFLINE,
+    NOTESNOOK_HOST: OFFLINE
   });
 
   const storage = new NNStorage(
@@ -90,7 +85,9 @@ async function initializeDatabase(persistence: DatabasePersistence) {
         persistence === "memory"
           ? undefined
           : Buffer.from(databaseKey).toString("hex"),
-      skipInitialization: !IS_DESKTOP_APP && multiTab
+      skipInitialization:
+        (!IS_DESKTOP_APP && multiTab) ||
+        (await isAlreadyInitializedOnServer("notesnook"))
     },
     storage: storage,
     eventsource: EventSource,
@@ -125,6 +122,7 @@ async function initializeDatabase(persistence: DatabasePersistence) {
   performance.mark("start:initdb");
   await db.init();
   performance.mark("end:initdb");
+  setupChangeRelay();
 
   if (db.migrations?.required()) {
     await import("../dialogs/migration-dialog").then(({ MigrationDialog }) =>

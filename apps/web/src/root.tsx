@@ -27,6 +27,8 @@ import {
 } from "./components/error-boundary";
 import { desktop } from "./common/desktop-bridge";
 import { useKeyStore } from "./interfaces/key-store";
+import { migrateToSharedStores } from "./common/local-server/migrate";
+import { IS_REMOTE_CLIENT } from "./common/local-server/env";
 import { usePromise } from "@notesnook/common";
 import { AuthProps } from "./views/auth";
 import { loadDatabase } from "./hooks/use-database";
@@ -44,6 +46,8 @@ export async function startApp(children?: React.ReactNode) {
 
   window.hasNativeTitlebar =
     !IS_DESKTOP_APP ||
+    // browsers (local server) have their own window chrome
+    IS_REMOTE_CLIENT ||
     !!(await desktop?.integration.desktopIntegration
       .query()
       ?.then((s) => s.nativeTitlebar));
@@ -53,6 +57,7 @@ export async function startApp(children?: React.ReactNode) {
     : await import("./components/title-bar").then((m) => m.TitleBar);
 
   try {
+    await migrateToSharedStores();
     const { Component, props, path, persistence } = await init();
 
     await useKeyStore.getState().init({ persistence });

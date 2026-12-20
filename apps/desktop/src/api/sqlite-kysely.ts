@@ -21,7 +21,7 @@ import type { Database, Statement } from "better-sqlite3-multiple-ciphers";
 import type { QueryResult } from "@streetwriters/kysely";
 import { app } from "electron";
 import path from "node:path";
-import { initTRPC } from "@trpc/server";
+import { t } from "./trpc";
 
 type SQLiteCompatibleType =
   | number
@@ -244,49 +244,152 @@ function isPathAllowed(databasePath: string) {
   return resolved.startsWith(base + path.sep);
 }
 
-const t = initTRPC.create();
+// shared instance so all routers have the same (client) context
 
-const databases: Record<string, SQLite> = {};
+/**
+ * A database opened by the main process can be shared by multiple clients
+ * (the Electron window + any number of remote browser clients). Each client
+ * runs its own Kysely instance on top of the same single SQLite connection,
+ * so we have to make sure that a transaction started by one client is never
+ * interleaved with statements from another client.
+ */
+class SharedDatabase {
+  readonly sqlite = new SQLite();
+  readonly clients = new Set<string>();
+  private transactionOwner?: string;
+  private waiters: (() => void)[] = [];
+
+  private async waitForTurn(clientId: string) {
+    while (this.transactionOwner && this.transactionOwner !== clientId) {
+      await new Promise<void>((resolve) => this.waiters.push(resolve));
+    }
+  }
+
+  private releaseTransaction() {
+    this.transactionOwner = undefined;
+    const waiters = this.waiters;
+    this.waiters = [];
+    waiters.forEach((resolve) => resolve());
+  }
+
+  async run(
+    clientId: string,
+    sql: string,
+    parameters?: SQLiteCompatibleType[]
+  ) {
+    await this.waitForTurn(clientId);
+
+    // Only the first client is responsible for unlocking the database. For
+    // everyone else the connection is already decrypted and re-keying it
+    // would fail.
+    if (this.sqlite.extensionsLoaded && PRAGMA_KEY_REGEX.test(sql))
+      return { rows: [] };
+
+    const isBegin = BEGIN_REGEX.test(sql);
+    const isEnd = END_REGEX.test(sql);
+    try {
+      const result = await this.sqlite.run(sql, parameters);
+      if (isBegin) this.transactionOwner = clientId;
+      return result;
+    } finally {
+      if (isEnd && this.transactionOwner === clientId)
+        this.releaseTransaction();
+    }
+  }
+
+  isInTransaction(clientId: string) {
+    return this.transactionOwner === clientId;
+  }
+
+  async disconnect(clientId: string) {
+    if (this.transactionOwner === clientId) {
+      try {
+        await this.sqlite.run("ROLLBACK");
+      } catch (e) {
+        console.error("Failed to rollback dangling transaction:", e);
+      }
+      this.releaseTransaction();
+    }
+    this.clients.delete(clientId);
+  }
+}
+
+const BEGIN_REGEX = /^\s*begin\b/i;
+const END_REGEX = /^\s*(commit|rollback|end)\b/i;
+const PRAGMA_KEY_REGEX = /^\s*pragma\s+key\s*=/i;
+
+const databases: Record<string, SharedDatabase> = {};
+
+/**
+ * Called by the local server when a remote client goes away so that it
+ * doesn't keep a transaction (and therefore the whole database) locked.
+ */
+export async function disconnectSqliteClient(clientId: string) {
+  for (const db of Object.values(databases)) await db.disconnect(clientId);
+}
+
+export function isInTransaction(clientId: string) {
+  return Object.values(databases).some((db) => db.isInTransaction(clientId));
+}
 
 export const sqliteRouter = t.router({
+  /**
+   * true if the database is already open, decrypted & initialized by some
+   * client (normally the Electron window). Remote clients then skip their
+   * own initialization (PRAGMAs, migrations, triggers) which would only
+   * cost dozens of network round trips.
+   */
+  isReady: t.procedure
+    .input((v) => v)
+    .query(({ input }) => {
+      const { filePath } = input as { filePath: string };
+      return !!databases[filePath]?.sqlite.extensionsLoaded;
+    }),
   open: t.procedure
     .input((v) => v)
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input, ctx }) => {
       const { filePath } = input as { filePath: string };
-      if (databases[filePath]) return filePath;
-      const sqlite = new SQLite();
-      await sqlite.open(filePath);
-      databases[filePath] = sqlite;
+      if (!databases[filePath]) {
+        const db = new SharedDatabase();
+        await db.sqlite.open(filePath);
+        databases[filePath] = db;
+      }
+      databases[filePath].clients.add(ctx.clientId);
       return filePath;
     }),
   run: t.procedure
     .input((v) => v)
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input, ctx }) => {
       const { id, sql, parameters } = input as {
         id: string;
         sql: string;
         parameters?: SQLiteCompatibleType[];
       };
-      const sqlite = databases[id];
-      if (!sqlite) throw new Error("Database not found for id: " + id);
-      return await sqlite.run(sql, parameters);
+      const db = databases[id];
+      if (!db) throw new Error("Database not found for id: " + id);
+      return await db.run(ctx.clientId, sql, parameters);
     }),
   close: t.procedure
     .input((v) => v)
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input, ctx }) => {
       const { id } = input as { id: string };
-      const sqlite = databases[id];
-      if (!sqlite) throw new Error("Database not found for id: " + id);
-      await sqlite.close();
+      const db = databases[id];
+      if (!db) throw new Error("Database not found for id: " + id);
+      await db.disconnect(ctx.clientId);
+      // keep the connection alive as long as someone is still using it
+      if (db.clients.size > 0) return;
+      await db.sqlite.close();
       delete databases[id];
     }),
   delete: t.procedure
     .input((v) => v)
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input, ctx }) => {
       const { id } = input as { id: string };
-      const sqlite = databases[id];
-      if (!sqlite) throw new Error("Database not found for id: " + id);
-      await sqlite.delete();
+      const db = databases[id];
+      if (!db) throw new Error("Database not found for id: " + id);
+      if (ctx.remote)
+        throw new Error("Remote clients are not allowed to delete databases.");
+      await db.sqlite.delete();
       delete databases[id];
     })
 });
@@ -294,7 +397,7 @@ export const sqliteRouter = t.router({
 app.on("before-quit", async () => {
   for (const db of Object.values(databases)) {
     try {
-      await db.close();
+      await db.sqlite.close();
     } catch (e) {
       console.error("Error closing database:", e);
     }

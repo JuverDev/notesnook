@@ -24,6 +24,7 @@ import { createWriteStream } from "./stream-saver";
 import { sanitizeFilename } from "@notesnook/common";
 import { createDialect } from "../common/sqlite";
 import { isFeatureSupported } from "./feature-check";
+import { isAlreadyInitializedOnServer } from "../common/local-server/env";
 
 let logger: typeof _logger = new NoopLogger();
 async function initializeLogger() {
@@ -48,7 +49,9 @@ async function initializeLogger() {
       synchronous: "normal",
       pageSize: 8192,
       cacheSize: -32000,
-      skipInitialization: !IS_DESKTOP_APP && multiTab
+      skipInitialization:
+        (!IS_DESKTOP_APP && multiTab) ||
+        (await isAlreadyInitializedOnServer("notesnook-logs"))
     },
     false
   );

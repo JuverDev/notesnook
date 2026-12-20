@@ -17,10 +17,10 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 import { safeStorage } from "electron";
-import { initTRPC } from "@trpc/server";
+import { t } from "./trpc";
 import { z } from "zod";
 
-const t = initTRPC.create();
+// shared instance so all routers have the same (client) context
 
 export const safeStorageRouter = t.router({
   isEncryptionAvailable: t.procedure.query(() => {

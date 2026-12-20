@@ -17,7 +17,7 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-import { initTRPC } from "@trpc/server";
+import { t } from "./trpc";
 import { compressionRouter } from "./compression";
 import { osIntegrationRouter } from "./os-integration";
 import { spellCheckerRouter } from "./spell-checker";
@@ -27,8 +27,11 @@ import { safeStorageRouter } from "./safe-storage";
 import { windowRouter } from "./window";
 import { sqliteRouter } from "./sqlite-kysely";
 import { backupsRouter } from "./backups";
+import { kvRouter } from "./kv";
+import { filesRouter } from "./files";
+import { syncEventsRouter } from "./sync-events";
 
-const t = initTRPC.create();
+// shared instance so all routers have the same (client) context
 
 export const router = t.router({
   compress: compressionRouter,
@@ -39,11 +42,14 @@ export const router = t.router({
   safeStorage: safeStorageRouter,
   window: windowRouter,
   sqlite: sqliteRouter,
-  backups: backupsRouter
+  backups: backupsRouter,
+  kv: kvRouter,
+  files: filesRouter,
+  syncEvents: syncEventsRouter
 });
 
 const createCaller = t.createCallerFactory(router);
-export const api = createCaller({});
+export const api = createCaller({ clientId: "main", remote: false });
 
 // Export type router type signature,
 // NOT the router itself.

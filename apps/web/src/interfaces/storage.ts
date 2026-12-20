@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+import { DesktopKVStore, isDesktopStorageAvailable } from "./desktop-stores";
 import { IStorage } from "@notesnook/core";
 import {
   IndexedDBKVStore,
@@ -52,6 +53,8 @@ export class NNStorage implements IStorage {
     this.database =
       persistence === "memory"
         ? new MemoryKVStore()
+        : isDesktopStorageAvailable()
+        ? new DesktopKVStore(name)
         : isFeatureSupported("indexedDB")
         ? new IndexedDBKVStore(name, "keyvaluepairs")
         : new LocalStorageKVStore();

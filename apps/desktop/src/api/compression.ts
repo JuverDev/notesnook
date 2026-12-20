@@ -18,10 +18,10 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 import zlib from "node:zlib";
 import utils from "node:util";
-import { initTRPC } from "@trpc/server";
+import { t } from "./trpc";
 import { z } from "zod";
 
-const t = initTRPC.create();
+// shared instance so all routers have the same (client) context
 
 const gzipAsync = utils.promisify(zlib.gzip);
 const gunzipAsync = utils.promisify(zlib.gunzip);
